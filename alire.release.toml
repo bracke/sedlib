@@ -1,0 +1,20 @@
+name = "sedlib"
+description = "Deterministic, bounded, embeddable sed-like transformation engine"
+version = "0.1.0-dev"
+
+authors = ["Bent Bracke"]
+maintainers = ["Bent Bracke <bent@bracke.dk>"]
+maintainers-logins = ["bracke"]
+licenses = "MIT"
+website = "https://github.com/bracke/sedlib"
+long-description = "sedlib is an Ada 2022 library for deterministic, bounded, embeddable sed-like text transformation using the regexp crate as its only regular-expression engine."
+tags = ["sed", "text", "regexp", "streaming"]
+
+[[depends-on]]
+gnat_native = "=15.2.1"
+
+[[depends-on]]
+regexp = "*"
+
+[build-profiles]
+"*" = "release"

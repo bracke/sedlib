@@ -1,0 +1,30 @@
+name = "tests"
+description = "AUnit test suite and Ada tooling for sedlib"
+version = "0.1.0-dev"
+
+authors = ["Bent Bracke"]
+maintainers = ["Bent Bracke <bent@bracke.dk>"]
+maintainers-logins = ["bracke"]
+licenses = "MIT"
+website = ""
+tags = ["test", "suite", "tooling"]
+
+executables = ["sedlib_tests", "sedlib_tool"]
+
+[[depends-on]]
+gnat_native = "=15.2.1"
+
+[[depends-on]]
+sedlib = "*"
+
+[[pins]]
+sedlib = { path='..' }
+
+[[depends-on]]
+aunit = "^26.0.0"
+
+[[depends-on]]
+project_tools = "*"
+
+[[pins]]
+project_tools = { path='../../project_tools' }
