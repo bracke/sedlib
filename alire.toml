@@ -16,8 +16,12 @@ gnat_native = "=15.2.1"
 [[depends-on]]
 regexp = "*"
 
+# Pinned to a published commit rather than a sibling directory, so a clone
+# of this repository alone resolves and builds. regexp is not in the Alire
+# community index. To work against a local checkout instead, override
+# without editing the manifest: alr pin regexp --use=../regexp
 [[pins]]
-regexp = { path='../regexp' }
+regexp = { url = "https://github.com/bracke/regexp.git", commit = "83b749f1fae6675cd3db846633250c2036c43163" }
 
 [build-profiles]
 "*" = "development"
