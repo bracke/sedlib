@@ -73,6 +73,93 @@ package body Sedlib.Compilation is
       return Count mod 2 = 1;
    end Is_Escaped;
 
+   --  Index of the delimiter that closes an expression beginning at First,
+   --  or zero when there is none.
+   --
+   --  A delimiter inside a bracket expression closes nothing. Brackets have
+   --  their meaning before the delimiter is looked for, and scripts rely on
+   --  it: dc.sed from the GNU sed suite writes /|?!*[-+*/%^<>=]/, where the
+   --  slash is both the delimiter and a member of the set. Scanning for a
+   --  bare delimiter ends that address at the slash inside the brackets and
+   --  reports an unterminated class for what is a valid script.
+   --
+   --  The bracket rules that matter here are the ones that decide where the
+   --  set ends: a ] straight after [ or [^ is a member rather than the close,
+   --  and [: :], [. .] and [= =] run to their own closing pair, so a ] inside
+   --  one of those does not end the set either.
+   function Expression_End
+     (Script    : String;
+      First     : Positive;
+      Delimiter : Character) return Natural
+   is
+      I : Positive := First;
+   begin
+      while I <= Script'Last loop
+         if Script (I) = '\' then
+            exit when I = Script'Last;
+            --  Whatever follows is taken literally, delimiter included.
+            I := I + 2;
+
+         elsif Script (I) = '[' and then Delimiter /= '[' then
+            declare
+               J : Positive := I + 1;
+            begin
+               if J <= Script'Last and then Script (J) = '^' then
+                  J := J + 1;
+               end if;
+
+               if J <= Script'Last and then Script (J) = ']' then
+                  J := J + 1;
+               end if;
+
+               while J <= Script'Last and then Script (J) /= ']' loop
+                  if Script (J) = '['
+                    and then J < Script'Last
+                    and then Script (J + 1) in ':' | '.' | '='
+                  then
+                     declare
+                        Kind : constant Character := Script (J + 1);
+                        K    : Positive := J + 2;
+                     begin
+                        while K < Script'Last
+                          and then not (Script (K) = Kind
+                                        and then Script (K + 1) = ']')
+                        loop
+                           K := K + 1;
+                        end loop;
+
+                        if K < Script'Last and then Script (K) = Kind then
+                           J := K + 2;
+                        else
+                           --  Unterminated [: :]; treat the [ as ordinary and
+                           --  let the engine report the malformed class.
+                           J := J + 1;
+                        end if;
+                     end;
+                  else
+                     J := J + 1;
+                  end if;
+               end loop;
+
+               if J > Script'Last then
+                  --  The set never closes, so no delimiter follows it.
+                  return 0;
+               end if;
+
+               I := J + 1;
+            end;
+
+         elsif Script (I) = Delimiter then
+            return I;
+
+         else
+            I := I + 1;
+         end if;
+      end loop;
+
+      return 0;
+   end Expression_End;
+
    function Replacement_Error_Source_Index
      (Raw_Repl       : String;
       Delimiter      : Character;
@@ -159,12 +246,14 @@ package body Sedlib.Compilation is
          return;
       end if;
 
-      for I in Start + 2 .. Script'Last loop
-         if Script (I) = Delimiter and then not Is_Escaped (Script, I) then
-            Expr_Last := I - 1;
-            exit;
+      declare
+         Closing : constant Natural :=
+           Expression_End (Script, Start + 2, Delimiter);
+      begin
+         if Closing > 0 then
+            Expr_Last := Closing - 1;
          end if;
-      end loop;
+      end;
 
       if Expr_Last = 0 then
          Append
@@ -1356,13 +1445,12 @@ package body Sedlib.Compilation is
          Found := True;
          declare
             Expr_Last : Natural := 0;
+            Closing   : constant Natural :=
+              Expression_End (Script, Index + 1, '/');
          begin
-            for Cursor in Index + 1 .. Script'Last loop
-               if Script (Cursor) = '/' and then Script (Cursor - 1) /= '\' then
-                  Expr_Last := Cursor - 1;
-                  exit;
-               end if;
-            end loop;
+            if Closing > 0 then
+               Expr_Last := Closing - 1;
+            end if;
 
             if Expr_Last = 0 then
                Append
@@ -1511,6 +1599,17 @@ package body Sedlib.Compilation is
       end if;
 
       while I <= Script'Last and then Length (Diags) < Limit.Diagnostic_Count loop
+         --  Blanks before an address belong to no command. Skipping them only
+         --  once the address had been parsed left an indented address
+         --  unparsed: the address scanner saw a blank, reported no address,
+         --  and the leading / of what followed was then read as a command.
+         --  dc.sed indents the bodies of its blocks that way.
+         while I < Script'Last
+           and then (Script (I) = ' ' or else Script (I) = ASCII.HT)
+         loop
+            I := I + 1;
+         end loop;
+
          declare
             C           : Character := Script (I);
             Has_Address : Boolean := False;

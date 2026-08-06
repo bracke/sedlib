@@ -681,6 +681,53 @@ package body Sedlib_Test_Suite.Addresses is
          "blanks may surround the negation of an addressed command");
    end Blanks_Separate_Negation_From_Command;
 
+   --  A delimiter inside a bracket expression closes nothing. Brackets have
+   --  their meaning before the delimiter is looked for, so /[/]/ is an
+   --  address matching a slash rather than the empty address /[/ followed by
+   --  rubbish. dc.sed from the GNU sed suite relies on it, writing
+   --  /|?!*[-+*/%^<>=]/ with the slash both delimiting and inside the set.
+   procedure Delimiter_Inside_Bracket_Expression_Is_A_Member
+     (Test : in out AUnit.Test_Cases.Test_Case'Class)
+   is
+      pragma Unreferenced (Test);
+      Input : constant String := "a/b" & ASCII.LF & "xy" & ASCII.LF;
+   begin
+      Assert
+        (Run ("/[/]/d", Input) = "xy" & ASCII.LF,
+         "a slash inside brackets does not end a regexp address");
+      Assert
+        (Run ("s/[/]/:/", Input) = "a:b" & ASCII.LF & "xy" & ASCII.LF,
+         "a slash inside brackets does not end a substitution expression");
+      Assert
+        (Run ("/[-+*/]/d", Input) = "xy" & ASCII.LF,
+         "a delimiter among other set members is still a member");
+      Assert
+        (Run ("/[^/]/!d", Input) = Input,
+         "a negated set may hold the delimiter");
+      --  Checked in the basic dialect, the one a POSIX sed selects: a leading
+      --  ] is a member there, so the set runs on to the second ] and the
+      --  slash between them is inside it.
+      declare
+         Basic : Sedlib.Options.Compile_Options :=
+           Sedlib.Options.Default_Compile_Options;
+      begin
+         Sedlib.Options.Set_Regexp_Dialect
+           (Basic, Sedlib.Options.Basic_Dialect);
+         Assert
+           (Compile_Succeeds ("/[]/]/d", Basic),
+            "a leading bracket is a member, so the set runs past it");
+      end;
+      Assert
+        (Run ("/[[:punct:]/]/d", Input) = "xy" & ASCII.LF,
+         "a character class inside the set does not end it");
+
+      --  Brackets swallowing the delimiter means an unclosed set leaves the
+      --  command unterminated, which is how the reference reports it too.
+      Assert
+        (not Compile_Succeeds ("s/[x/A/", Sedlib.Options.Portable_Mode),
+         "an unclosed bracket expression leaves the command unterminated");
+   end Delimiter_Inside_Bracket_Expression_Is_A_Member;
+
    overriding procedure Register_Tests (Test : in out Test_Case) is
       use AUnit.Test_Cases.Registration;
    begin
@@ -864,5 +911,9 @@ package body Sedlib_Test_Suite.Addresses is
         (Test,
          Blanks_Separate_Negation_From_Command'Access,
          "blanks separate a negation from its command");
+      Register_Routine
+        (Test,
+         Delimiter_Inside_Bracket_Expression_Is_A_Member'Access,
+         "a delimiter inside a bracket expression is a member");
    end Register_Tests;
 end Sedlib_Test_Suite.Addresses;

@@ -21,6 +21,17 @@ here.
   engine.** The engine's own default of 256 bytes was therefore the bound that
   applied, so a caller raising the declared limit saw no effect and a
   300-byte expression was refused while the record said 8192 were allowed.
+- **A delimiter inside a bracket expression ended the expression.** `/[/]/d`
+  and `s/[/]/:/` were refused, because the scan for the closing delimiter did
+  not know about brackets. Brackets have their meaning before the delimiter is
+  looked for; `[: :]`, `[. .]` and `[= =]` and a leading `]` are all honoured
+  by the scan now. An unclosed bracket expression consequently leaves the
+  command unterminated, which is how the reference implementation reports it
+  too.
+- **An address preceded by blanks was not recognised.** Blanks were skipped
+  only after the address had been parsed, so in `    /re/ s/x/y/` the address
+  scanner saw a blank, reported no address, and the leading `/` was then read
+  as a command. Indented scripts could not be compiled at all.
 
 ### Added
 

@@ -630,8 +630,12 @@ package body Sedlib_Test_Suite.Diagnostics is
      (Test : in out AUnit.Test_Cases.Test_Case'Class)
    is
       pragma Unreferenced (Test);
+      --  A reversed range rather than an unterminated bracket expression:
+      --  brackets swallow the delimiter, so `s/[x/A/` has no closing
+      --  delimiter at all and is reported as an unterminated command, which
+      --  is what the reference implementation calls it too.
       Compiled : constant Sedlib.Compilation.Compilation_Result :=
-        Sedlib.Compilation.Compile ("s/[x/A/");
+        Sedlib.Compilation.Compile ("s/[z-a]/A/");
       Diag : Sedlib.Diagnostics.Diagnostic;
    begin
       Assert (not Sedlib.Compilation.Succeeded (Compiled), "compile fails");
@@ -650,7 +654,7 @@ package body Sedlib_Test_Suite.Diagnostics is
         (Diag.Span.First.Offset = 2,
          "substitution regexp span starts after delimiter");
       Assert
-        (Diag.Span.Last.Offset = 4,
+        (Diag.Span.Last.Offset = 7,
          "substitution regexp span covers expression body");
       Assert
         (Sedlib.Text.To_String (Diag.Detail)'Length > 0,
