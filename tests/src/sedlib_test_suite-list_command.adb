@@ -413,6 +413,65 @@ package body Sedlib_Test_Suite.List_Command is
          "listed-pattern event uses the line read by n");
    end List_Pattern_After_Read_Next_Uses_New_Record_Metadata;
 
+   --  POSIX has l fold long lines and show the fold as a backslash ending the
+   --  line. Every figure below was taken from the reference implementation,
+   --  whose output this matches byte for byte.
+   procedure List_Pattern_Folds_Long_Lines
+     (Test : in out AUnit.Test_Cases.Test_Case'Class)
+   is
+      pragma Unreferenced (Test);
+      --  Sedlib.Pattern_Spaces is a private child, so its
+      --  Default_List_Fold_Width cannot be named here. Seventy is that
+      --  default, and it is what the reference implementation uses.
+      Width : constant := 70;
+
+      --  Sixty-nine columns of content fill the line, and the terminator
+      --  takes the seventieth. Folding for the terminator would strand a lone
+      --  $ on a line of its own.
+      Exactly : constant String (1 .. Width - 1) := [others => 'x'];
+
+      --  One more, so the content has to fold.
+      Over    : constant String (1 .. Width) := [others => 'x'];
+
+      --  An escape is one piece: with sixty-eight columns used, the two
+      --  columns of \t do not fit in the one that is left, so the fold comes
+      --  early rather than through the middle of the escape.
+      Tight   : constant String (1 .. Width - 2) := [others => 'x'];
+   begin
+      Assert
+        (Run ("l", Exactly & ASCII.LF) =
+           Exactly & "$" & ASCII.LF & Exactly & ASCII.LF,
+         "content filling the line leaves the terminator in the last column");
+
+      Assert
+        (Run ("l", Over & ASCII.LF) =
+           Over (1 .. Width - 1) & "\" & ASCII.LF
+           & "x$" & ASCII.LF
+           & Over & ASCII.LF,
+         "content past the width folds with a backslash");
+
+      Assert
+        (Run ("l", Tight & ASCII.HT & ASCII.LF) =
+           Tight & "\" & ASCII.LF
+           & "\t$" & ASCII.LF
+           & Tight & ASCII.HT & ASCII.LF,
+         "a fold never lands inside an escape");
+
+      Assert
+        (Run ("l", "a" & ASCII.NUL & Character'Val (255) & ASCII.LF) =
+           "a\000\377$" & ASCII.LF
+           & "a" & ASCII.NUL & Character'Val (255) & ASCII.LF,
+         "a byte with no escape of its own is three octal digits");
+
+      Assert
+        (Run ("l", "a" & ASCII.BEL & ASCII.BS & ASCII.VT & ASCII.FF
+                     & ASCII.CR & '\' & ASCII.LF) =
+           "a\a\b\v\f\r\\$" & ASCII.LF
+           & "a" & ASCII.BEL & ASCII.BS & ASCII.VT & ASCII.FF
+           & ASCII.CR & '\' & ASCII.LF,
+         "the escapes POSIX names are used where it names them");
+   end List_Pattern_Folds_Long_Lines;
+
    overriding procedure Register_Tests (Test : in out Test_Case) is
       use AUnit.Test_Cases.Registration;
    begin
@@ -472,5 +531,9 @@ package body Sedlib_Test_Suite.List_Command is
         (Test,
          List_Pattern_After_Read_Next_Uses_New_Record_Metadata'Access,
          "l after n uses new record metadata");
+      Register_Routine
+        (Test,
+         List_Pattern_Folds_Long_Lines'Access,
+         "l folds long lines and uses POSIX escapes");
    end Register_Tests;
 end Sedlib_Test_Suite.List_Command;

@@ -234,9 +234,14 @@ package body Sedlib.Pattern_Spaces is
          end if;
       end loop;
 
-      Emit ("$");
-      if Overflowed then
-         return (Succeeded => False, Actual_Bytes => Overflow_Bytes);
+      --  The terminator is appended without consulting the fold, so it may
+      --  take the column a fold would have used. Folding for it would leave a
+      --  lone $ on a line of its own whenever the content happened to end
+      --  exactly at the fold, which is not what implementations write.
+      if not Sedlib.Bounded_Buffers.Append_Character (Result, '$') then
+         return
+           (Succeeded    => False,
+            Actual_Bytes => Sedlib.Bounded_Buffers.Length (Result) + 1);
       end if;
 
       return
