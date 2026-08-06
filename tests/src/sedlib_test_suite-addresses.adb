@@ -644,6 +644,43 @@ package body Sedlib_Test_Suite.Addresses is
          "zero first address only accepts a regexp range end");
    end Extended_Zero_Range_Requires_Regexp_End;
 
+   --  POSIX puts optional blanks between an address and the command it
+   --  selects, and between the negation and its command. Real scripts space
+   --  their commands out for readability -- uniq.sed and mac-mf.sed from the
+   --  GNU sed suite both do -- so refusing the blanks turns away scripts that
+   --  are portable by the letter of the standard.
+   procedure Blanks_Separate_Address_From_Command
+     (Test : in out AUnit.Test_Cases.Test_Case'Class)
+   is
+      pragma Unreferenced (Test);
+   begin
+      Assert
+        (Run ("1 p", "a" & ASCII.LF & "b" & ASCII.LF) =
+           "a" & ASCII.LF & "a" & ASCII.LF & "b" & ASCII.LF,
+         "a blank may separate a line address from its command");
+      Assert
+        (Run ("/a/ d", "a" & ASCII.LF & "b" & ASCII.LF) = "b" & ASCII.LF,
+         "a blank may separate a regexp address from its command");
+      Assert
+        (Run ("1" & ASCII.HT & "d", "a" & ASCII.LF & "b" & ASCII.LF) =
+           "b" & ASCII.LF,
+         "a tab separates an address from its command too");
+      Assert
+        (Run ("1,2 d", "a" & ASCII.LF & "b" & ASCII.LF & "c" & ASCII.LF) =
+           "c" & ASCII.LF,
+         "a blank may follow an address range");
+   end Blanks_Separate_Address_From_Command;
+
+   procedure Blanks_Separate_Negation_From_Command
+     (Test : in out AUnit.Test_Cases.Test_Case'Class)
+   is
+      pragma Unreferenced (Test);
+   begin
+      Assert
+        (Run ("1 ! d", "a" & ASCII.LF & "b" & ASCII.LF) = "a" & ASCII.LF,
+         "blanks may surround the negation of an addressed command");
+   end Blanks_Separate_Negation_From_Command;
+
    overriding procedure Register_Tests (Test : in out Test_Case) is
       use AUnit.Test_Cases.Registration;
    begin
@@ -819,5 +856,13 @@ package body Sedlib_Test_Suite.Addresses is
         (Test,
          Extended_Zero_Range_Requires_Regexp_End'Access,
          "0 range requires regexp end");
+      Register_Routine
+        (Test,
+         Blanks_Separate_Address_From_Command'Access,
+         "blanks separate an address from its command");
+      Register_Routine
+        (Test,
+         Blanks_Separate_Negation_From_Command'Access,
+         "blanks separate a negation from its command");
    end Register_Tests;
 end Sedlib_Test_Suite.Addresses;

@@ -240,6 +240,14 @@ package body Sedlib.Compilation is
               (if Expr_Last >= Start + 2
                then Regexp.Compile
                  (Engine_Pattern,
+                  --  The engine has limits of its own, an order of magnitude
+                  --  below what sedlib declares. Left at their defaults they
+                  --  would be the ones that actually bind, so a caller
+                  --  raising Expression_Bytes would see no effect.
+                  Max_Pattern_Length => Positive'Max
+                    (1, Limit.Expression_Bytes),
+                  Max_States         => Positive'Max
+                    (1, Limit.Expression_States),
                   Character_Mode =>
                     Sedlib.Regexp_Adapter.Character_Mode (Text_Mode))
                else (Status => Regexp.Compile_Ok,
@@ -1409,6 +1417,12 @@ package body Sedlib.Compilation is
                   Compiled : constant Regexp.Compile_Result :=
                     Regexp.Compile
                       (Engine_Pattern,
+                       --  As for a substitution expression: the engine's own
+                       --  defaults would otherwise be the binding limit.
+                       Max_Pattern_Length => Positive'Max
+                         (1, Limit.Expression_Bytes),
+                       Max_States         => Positive'Max
+                         (1, Limit.Expression_States),
                        Character_Mode =>
                          Sedlib.Regexp_Adapter.Character_Mode (Text_Mode));
                begin
@@ -1623,6 +1637,19 @@ package body Sedlib.Compilation is
                C := Script (I);
             end if;
 
+            --  POSIX allows blanks between an address and what follows it.
+            --  Real scripts use them to line commands up under their
+            --  addresses, so rejecting them turns ordinary formatting into a
+            --  syntax error. The negation may be spaced away from both the
+            --  address and the command, so blanks are skipped on either side
+            --  of it.
+            while (C = ' ' or else C = ASCII.HT)
+              and then I < Script'Last
+            loop
+               I := I + 1;
+               C := Script (I);
+            end loop;
+
             if C = '!' then
                Negated := True;
                I := I + 1;
@@ -1638,6 +1665,13 @@ package body Sedlib.Compilation is
 
                C := Script (I);
             end if;
+
+            while (C = ' ' or else C = ASCII.HT)
+              and then I < Script'Last
+            loop
+               I := I + 1;
+               C := Script (I);
+            end loop;
 
             Command_Start_Count :=
               Sedlib.Programs.Instruction_Count (Program);

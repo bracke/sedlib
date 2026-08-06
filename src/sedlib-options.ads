@@ -25,6 +25,12 @@ package Sedlib.Options is
       Label_Count           : Natural := 1024;
       Label_Length          : Natural := 128;
       Expression_Bytes      : Natural := 8192;
+      --  States a single compiled expression may occupy. The regexp engine
+      --  bounds the compiled state count as well as the source length, and a
+      --  long expression needs proportionately many states, so raising
+      --  Expression_Bytes on its own would move the refusal rather than lift
+      --  it.
+      Expression_States     : Natural := 8192;
       Replacement_Bytes     : Natural := 8192;
       Text_Operand_Bytes    : Natural := 64 * 1024;
       Diagnostic_Count      : Positive := 100;

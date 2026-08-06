@@ -378,12 +378,22 @@ package body Sedlib_Test_Suite.Diagnostics is
       Assert (Diag.Span.Last.Offset = 7, "flag span is half-open");
    end Invalid_Substitution_Flag_Diagnostic_Has_Flag_Span;
 
-   procedure Invalid_Replacement_Diagnostic_Has_Escape_Span
+   --  A backslash before an ordinary character in a replacement stands for
+   --  that character. POSIX leaves the case undefined, but every sed in
+   --  practice takes it literally, and real scripts rely on it: mac-mf.sed
+   --  from the GNU sed suite writes \. to put a full stop in the output.
+   --  Rejecting it as a bad escape would refuse scripts that work everywhere
+   --  else, so no diagnostic is raised here.
+   --
+   --  The escapes the replacement engine does define -- capture references,
+   --  named references, case conversion -- keep their meaning, and the
+   --  malformed forms of those are what the surrounding tests report on.
+   procedure Ordinary_Replacement_Escape_Is_Literal
      (Test : in out AUnit.Test_Cases.Test_Case'Class)
    is
       pragma Unreferenced (Test);
       Compiled : constant Sedlib.Compilation.Compilation_Result :=
-        Sedlib.Compilation.Compile ("s/a/\q/");
+        Sedlib.Compilation.Compile ("s/a/\./");
       Diags : constant Sedlib.Diagnostics.Diagnostic_List :=
         Sedlib.Compilation.Diagnostics (Compiled);
       Diag : Sedlib.Diagnostics.Diagnostic;
@@ -398,11 +408,12 @@ package body Sedlib_Test_Suite.Diagnostics is
       end loop;
 
       Assert
-        (Found,
-         "invalid replacement escape is reported");
-      Assert (Diag.Span.First.Offset = 4, "span starts at bad escape");
-      Assert (Diag.Span.Last.Offset = 5, "bad escape span is half-open");
-   end Invalid_Replacement_Diagnostic_Has_Escape_Span;
+        (not Found,
+         "escaped ordinary character is not an invalid replacement");
+      Assert
+        (Sedlib.Compilation.Succeeded (Compiled),
+         "a script escaping an ordinary character compiles");
+   end Ordinary_Replacement_Escape_Is_Literal;
 
    procedure Invalid_Replacement_Capture_Diagnostic_Has_Reference_Span
      (Test : in out AUnit.Test_Cases.Test_Case'Class)
@@ -683,9 +694,29 @@ package body Sedlib_Test_Suite.Diagnostics is
      (Test : in out AUnit.Test_Cases.Test_Case'Class)
    is
       pragma Unreferenced (Test);
-      Pattern : constant String (1 .. 257) := (others => 'a');
+
+      --  Reaching the engine's own length refusal takes a little care, since
+      --  sedlib checks the source expression against Expression_Bytes first
+      --  and the engine is given the same figure. What gets through is a
+      --  basic-dialect expression that grows in translation: each + becomes
+      --  \+, so a pattern comfortably inside the limit doubles and overruns
+      --  it once translated. That is the case the mapping exists for.
+      function Options return Sedlib.Options.Compile_Options is
+         Result : Sedlib.Options.Compile_Options :=
+           Sedlib.Options.Default_Compile_Options;
+         Limits : Sedlib.Options.Compile_Limits :=
+           Sedlib.Options.Limits (Result);
+      begin
+         Limits.Expression_Bytes := 256;
+         Sedlib.Options.Set_Limits (Result, Limits);
+         Sedlib.Options.Set_Regexp_Dialect
+           (Result, Sedlib.Options.Basic_Dialect);
+         return Result;
+      end Options;
+
+      Pattern : constant String (1 .. 200) := (others => '+');
       Compiled : constant Sedlib.Compilation.Compilation_Result :=
-        Sedlib.Compilation.Compile ("/" & Pattern & "/p");
+        Sedlib.Compilation.Compile ("/" & Pattern & "/p", Options);
       Diag : Sedlib.Diagnostics.Diagnostic;
    begin
       Assert (not Sedlib.Compilation.Succeeded (Compiled), "compile fails");
@@ -701,7 +732,7 @@ package body Sedlib_Test_Suite.Diagnostics is
         (Diag.Span.First.Offset = 1,
          "regexp pattern too long span starts at regexp operand");
       Assert
-        (Diag.Span.Last.Offset = 258,
+        (Diag.Span.Last.Offset = 201,
          "regexp pattern too long span covers regexp operand");
       Assert
         (Sedlib.Text.To_String (Diag.Detail) = "compile-pattern-too-long",
@@ -1041,7 +1072,7 @@ package body Sedlib_Test_Suite.Diagnostics is
          "invalid substitution flag diagnostic has flag span");
       Register_Routine
         (Test,
-         Invalid_Replacement_Diagnostic_Has_Escape_Span'Access,
+         Ordinary_Replacement_Escape_Is_Literal'Access,
          "invalid replacement diagnostic has escape span");
       Register_Routine
         (Test,

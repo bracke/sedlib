@@ -25,16 +25,48 @@ package body Sedlib.Regexp_Adapter is
          if Source (I) = '&' then
             Ada.Strings.Unbounded.Append (Result, "\0");
          elsif Source (I) = '\' and then I < Source'Last then
-            if Source (I + 1) = '&' then
-               Ada.Strings.Unbounded.Append (Result, "&");
+            declare
+               Escaped : constant Character := Source (I + 1);
+            begin
+               if Escaped = '&' then
+                  Ada.Strings.Unbounded.Append (Result, "&");
+
+               elsif Escaped = Delimiter then
+                  Ada.Strings.Unbounded.Append
+                    (Result, String'(1 => Delimiter));
+
+               elsif Escaped in '0' .. '9' | 'E' | 'k' | 'L' | 'P' | 'U'
+                                | 'l' | 'p' | 'u'
+               then
+                  --  Escapes the replacement engine defines: capture
+                  --  references, named references, and the case-conversion
+                  --  and property forms the extended mode offers. These pass
+                  --  through so that those features keep working; a POSIX
+                  --  script would not use them, and the common case that
+                  --  matters -- a backslash before punctuation -- is handled
+                  --  below.
+                  Ada.Strings.Unbounded.Append (Result, Source (I .. I + 1));
+
+               elsif Escaped = '\' then
+                  Ada.Strings.Unbounded.Append (Result, "\\");
+
+               elsif Escaped = 'n' then
+                  --  sed writes an embedded newline this way.
+                  Ada.Strings.Unbounded.Append
+                    (Result, String'(1 => ASCII.LF));
+
+               else
+                  --  A backslash before an ordinary character stands for that
+                  --  character. Passing the pair through instead leaves the
+                  --  engine to reject an escape it does not recognise, which
+                  --  turns a routine "\." in a replacement into a syntax
+                  --  error.
+                  Ada.Strings.Unbounded.Append
+                    (Result, String'(1 => Escaped));
+               end if;
+
                I := I + 1;
-            elsif Source (I + 1) = Delimiter then
-               Ada.Strings.Unbounded.Append (Result, String'(1 => Delimiter));
-               I := I + 1;
-            else
-               Ada.Strings.Unbounded.Append (Result, Source (I .. I + 1));
-               I := I + 1;
-            end if;
+            end;
          else
             Ada.Strings.Unbounded.Append (Result, String'(1 => Source (I)));
          end if;

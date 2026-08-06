@@ -1050,6 +1050,46 @@ package body Sedlib_Test_Suite.Limits is
          "substitution output is correct with a large limit");
    end Substitution_Succeeds_With_Large_Pattern_Space_Limit;
 
+   --  The regexp engine bounds pattern length itself, well below what
+   --  Compile_Limits declares. Unless sedlib passes its own figure down, the
+   --  engine's default is the one that binds and Expression_Bytes is a
+   --  declared limit that does nothing -- which is how a 300-byte expression
+   --  came to be refused while the record said 8192 were allowed.
+   procedure Expression_Bytes_Limit_Reaches_The_Engine
+     (Test : in out AUnit.Test_Cases.Test_Case'Class)
+   is
+      pragma Unreferenced (Test);
+      --  Past the engine's own default length bound of 256 bytes, which is
+      --  what this is about, and still inside its state ceiling.
+      Long_Literal : constant String (1 .. 300) := [others => 'a'];
+      Input        : constant String := Long_Literal & ASCII.LF;
+   begin
+      --  Far longer than the engine's own default bound, and well inside the
+      --  limit sedlib declares.
+      Assert
+        (Run ("s/" & Long_Literal & "/matched/", Input) =
+           "matched" & ASCII.LF,
+         "an expression within Expression_Bytes compiles and matches");
+
+      declare
+         Options : Sedlib.Options.Compile_Options :=
+           Sedlib.Options.Default_Compile_Options;
+         Limits  : Sedlib.Options.Compile_Limits :=
+           Sedlib.Options.Limits (Options);
+      begin
+         --  Lowering the declared limit must refuse the same expression, so
+         --  the figure is shown to be doing the work rather than the engine
+         --  simply having room.
+         Limits.Expression_Bytes := 100;
+         Sedlib.Options.Set_Limits (Options, Limits);
+         Assert
+           (not Sedlib.Compilation.Succeeded
+              (Sedlib.Compilation.Compile
+                 ("s/" & Long_Literal & "/matched/", Options)),
+            "lowering Expression_Bytes refuses a long expression");
+      end;
+   end Expression_Bytes_Limit_Reaches_The_Engine;
+
    overriding procedure Register_Tests (Test : in out Test_Case) is
       use AUnit.Test_Cases.Registration;
    begin
@@ -1193,5 +1233,9 @@ package body Sedlib_Test_Suite.Limits is
         (Test,
          Substitution_Succeeds_With_Large_Pattern_Space_Limit'Access,
          "substitution succeeds with a large pattern space limit");
+      Register_Routine
+        (Test,
+         Expression_Bytes_Limit_Reaches_The_Engine'Access,
+         "expression bytes limit reaches the regexp engine");
    end Register_Tests;
 end Sedlib_Test_Suite.Limits;

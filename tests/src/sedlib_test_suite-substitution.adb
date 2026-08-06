@@ -1228,6 +1228,34 @@ package body Sedlib_Test_Suite.Substitution is
          "the engine dialect still reads bare parentheses as a group");
    end Engine_Dialect_Is_Unchanged;
 
+   --  A backslash before an ordinary character in a replacement yields that
+   --  character. POSIX leaves the case undefined, but every sed takes it
+   --  literally and scripts depend on it: mac-mf.sed from the GNU sed suite
+   --  writes \. to emit a full stop. What must not happen is the backslash
+   --  reaching the regexp engine, where the character might mean something
+   --  else entirely.
+   procedure Replacement_Escapes_Ordinary_Character
+     (Test : in out AUnit.Test_Cases.Test_Case'Class)
+   is
+      pragma Unreferenced (Test);
+   begin
+      Assert
+        (Run ("s/a/\./", "a" & ASCII.LF) = "." & ASCII.LF,
+         "an escaped full stop is a literal full stop");
+      Assert
+        (Run ("s/a/\q/", "a" & ASCII.LF) = "q" & ASCII.LF,
+         "an escaped ordinary letter is that letter");
+      Assert
+        (Run ("s/a/x\&y/", "a" & ASCII.LF) = "x&y" & ASCII.LF,
+         "an escaped ampersand is a literal ampersand, not the match");
+      Assert
+        (Run ("s/a/x\\y/", "a" & ASCII.LF) = "x\y" & ASCII.LF,
+         "an escaped backslash is a literal backslash");
+      Assert
+        (Run ("s,a,\,,", "a" & ASCII.LF) = "," & ASCII.LF,
+         "an escaped delimiter is a literal delimiter");
+   end Replacement_Escapes_Ordinary_Character;
+
    overriding procedure Register_Tests (Test : in out Test_Case) is
       use AUnit.Test_Cases.Registration;
    begin
@@ -1431,5 +1459,9 @@ package body Sedlib_Test_Suite.Substitution is
         (Test,
          Engine_Dialect_Is_Unchanged'Access,
          "engine dialect is unchanged");
+      Register_Routine
+        (Test,
+         Replacement_Escapes_Ordinary_Character'Access,
+         "s replacement escapes an ordinary character to itself");
    end Register_Tests;
 end Sedlib_Test_Suite.Substitution;

@@ -1619,7 +1619,7 @@ procedure Sedlib_Tool is
         (Diagnostics, "Compilation_Diagnostics_Are_Sorted_By_Source",
          "diagnostic ordering tests") and then OK;
       OK := Require_Contains
-        (Diagnostics, "Invalid_Replacement_Diagnostic_Has_Escape_Span",
+        (Diagnostics, "Ordinary_Replacement_Escape_Is_Literal",
          "invalid replacement span tests") and then OK;
       OK := Require_Contains
         (Diagnostics,
