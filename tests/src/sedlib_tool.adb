@@ -1466,7 +1466,7 @@ procedure Sedlib_Tool is
         (Cycle_Control, "Append_Next_Record_Builds_Multiline_Pattern",
          "N cycle-control tests") and then OK;
       OK := Require_Contains
-        (Cycle_Control, "Append_Next_Record_At_End_Outputs_Current_Pattern",
+        (Cycle_Control, "Append_Next_Record_At_End_Discards_Pattern",
          "N end-of-input cycle-control tests") and then OK;
       OK := Require_Contains
         (Cycle_Control, "Append_Next_Record_At_End_Reports_Completed_Input",

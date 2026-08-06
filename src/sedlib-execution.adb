@@ -1405,6 +1405,13 @@ package body Sedlib.Execution is
                         Read_Result := Consume_Next_Record;
                         case Read_Result.Status is
                            when Sedlib.Input.End_Of_Input =>
+                              --  POSIX: with no next line to append, N quits
+                              --  without starting a new cycle, and the
+                              --  pattern space is not written. Printing it
+                              --  here is a GNU extension, and it changes what
+                              --  a script does: `$!N` exists precisely
+                              --  because `N` drops the odd last line.
+                              Deleted := True;
                               exit;
 
                            when Sedlib.Input.Read_Failed =>

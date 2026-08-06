@@ -620,15 +620,23 @@ package body Sedlib_Test_Suite.Cycle_Control is
          "N appends the next record with an internal LF");
    end Append_Next_Record_Builds_Multiline_Pattern;
 
-   procedure Append_Next_Record_At_End_Outputs_Current_Pattern
+   --  POSIX: with no next line to append, N quits without starting a new
+   --  cycle, and the pattern space is not written. Printing it is a GNU
+   --  extension that GNU itself turns off under --posix, and it changes what
+   --  scripts do -- the $!N idiom exists precisely because plain N drops an
+   --  odd last line.
+   procedure Append_Next_Record_At_End_Discards_Pattern
      (Test : in out AUnit.Test_Cases.Test_Case'Class)
    is
       pragma Unreferenced (Test);
    begin
       Assert
-        (Run ("N;s/a/A/", "a" & ASCII.LF) = "a" & ASCII.LF,
-         "N at end of input ends cycle before later commands");
-   end Append_Next_Record_At_End_Outputs_Current_Pattern;
+        (Run ("N;s/a/A/", "a" & ASCII.LF) = "",
+         "N at end of input quits without writing the pattern space");
+      Assert
+        (Run ("$!N;s/a/A/", "a" & ASCII.LF) = "A" & ASCII.LF,
+         "guarding N with $! keeps the odd last line");
+   end Append_Next_Record_At_End_Discards_Pattern;
 
    procedure Append_Next_Record_At_End_Reports_Completed_Input
      (Test : in out AUnit.Test_Cases.Test_Case'Class)
@@ -675,27 +683,55 @@ package body Sedlib_Test_Suite.Cycle_Control is
       Assert
         (Result.Termination = Sedlib.Execution.Completed_Input,
          "N EOF metadata execution completes input");
+      --  Quitting without writing means no output event at all, so there is
+      --  no metadata to carry. The guarded form is what a script uses when it
+      --  wants the last line, and that one does produce an event.
+      Assert
+        (Sedlib.Output.Strings.Recorded_Event_Count (Sink) = 0,
+         "N at end of input records no output event");
+   end Append_Next_Record_At_End_Uses_Current_Source_Metadata;
+
+   procedure Guarded_Append_Next_Record_At_End_Uses_Current_Source_Metadata
+     (Test : in out AUnit.Test_Cases.Test_Case'Class)
+   is
+      pragma Unreferenced (Test);
+      Compiled : constant Sedlib.Compilation.Compilation_Result :=
+        Sedlib.Compilation.Compile ("$!N");
+      Source : Sedlib.Input.Strings.String_Source :=
+        Sedlib.Input.Strings.To_Source ("a" & ASCII.LF, "records");
+      Sink   : Sedlib.Output.Strings.String_Sink;
+      Result : Sedlib.Execution.Execution_Result;
+      Event  : Sedlib.Output.Output_Event;
+   begin
+      Sedlib.Output.Strings.Set_Event_Recording (Sink, True);
+      Sedlib.Execution.Execute
+        (Program => Sedlib.Compilation.Compiled_Program (Compiled),
+         Source  => Source,
+         Sink    => Sink,
+         Result  => Result);
+
+      Assert (Result.Succeeded, "guarded N metadata execution succeeds");
       Assert
         (Sedlib.Output.Strings.Recorded_Event_Count (Sink) = 1,
-         "N EOF records only the current-pattern automatic output event");
+         "a guarded N records the current-pattern automatic output event");
 
       Event := Sedlib.Output.Strings.Recorded_Event (Sink, 1);
       Assert
         (Event.Kind = Sedlib.Output.Automatic_Print,
-         "N EOF output event kind is automatic print");
+         "guarded N output event kind is automatic print");
       Assert
         (Event.Text = Sedlib.Text.To_Text ("a"),
-         "N EOF output event contains current pattern space");
+         "guarded N output event contains current pattern space");
       Assert
         (Event.Has_Terminator,
-         "N EOF output preserves current terminator metadata");
+         "guarded N output preserves current terminator metadata");
       Assert
         (Event.Source_Name = Sedlib.Text.To_Text ("records"),
-         "N EOF output uses current source metadata");
+         "guarded N output uses current source metadata");
       Assert
         (Event.Input_Line = 1,
-         "N EOF output uses current input line");
-   end Append_Next_Record_At_End_Uses_Current_Source_Metadata;
+         "guarded N output uses current input line");
+   end Guarded_Append_Next_Record_At_End_Uses_Current_Source_Metadata;
 
    procedure Delete_First_Line_Without_Internal_LF_Behaves_Like_Delete
      (Test : in out AUnit.Test_Cases.Test_Case'Class)
@@ -712,10 +748,16 @@ package body Sedlib_Test_Suite.Cycle_Control is
    is
       pragma Unreferenced (Test);
    begin
+      --  The restarted script reaches N again with nothing left to append,
+      --  so it quits without writing, and nothing is produced. `$!N;P;D` is
+      --  the idiom that keeps the tail, and it is checked below.
       Assert
-        (Run ("N;D", "a" & ASCII.LF & "b" & ASCII.LF & "c" & ASCII.LF) =
-           "c" & ASCII.LF,
-         "D deletes through first internal LF and restarts script");
+        (Run ("N;D", "a" & ASCII.LF & "b" & ASCII.LF & "c" & ASCII.LF) = "",
+         "D restarts the script, which then quits on N at end of input");
+      Assert
+        (Run ("$!N;P;D", "a" & ASCII.LF & "b" & ASCII.LF & "c" & ASCII.LF) =
+           "a" & ASCII.LF & "b" & ASCII.LF & "c" & ASCII.LF,
+         "D deletes through the first internal LF and restarts the script");
    end Delete_First_Line_Restarts_With_Remainder;
 
    procedure Delete_First_Line_Restart_Uses_Remaining_Source_Metadata
@@ -723,7 +765,11 @@ package body Sedlib_Test_Suite.Cycle_Control is
    is
       pragma Unreferenced (Test);
       Compiled : constant Sedlib.Compilation.Compilation_Result :=
-        Sedlib.Compilation.Compile ("N;D");
+        --  Addressed so that the restarted script skips the N and reaches the
+        --  end normally, leaving the remaining pattern space to be written
+        --  automatically with its own metadata. An unaddressed N would meet
+        --  the end of input on the restart and quit without writing.
+        Sedlib.Compilation.Compile ("1{N;D}");
       Source : Sedlib.Input.Strings.String_Source :=
         Sedlib.Input.Strings.To_Source
           ("a" & ASCII.LF & "b" & ASCII.LF, "records");
@@ -1143,12 +1189,18 @@ package body Sedlib_Test_Suite.Cycle_Control is
    is
       pragma Unreferenced (Test);
    begin
+      --  The range still selects the second cycle even though N consumed a
+      --  record inside the first. Chosen so that N never runs out of input:
+      --  what happens then is a separate question, and mixing it in would
+      --  make this test about the end of input rather than about the range.
       Assert
-        (Run ("1,2N;p",
-              "a" & ASCII.LF & "b" & ASCII.LF & "c" & ASCII.LF) =
+        (Run ("1,3N;p",
+              "a" & ASCII.LF & "b" & ASCII.LF
+              & "c" & ASCII.LF & "d" & ASCII.LF) =
            "a" & ASCII.LF & "b" & ASCII.LF
            & "a" & ASCII.LF & "b" & ASCII.LF
-           & "c" & ASCII.LF,
+           & "c" & ASCII.LF & "d" & ASCII.LF
+           & "c" & ASCII.LF & "d" & ASCII.LF,
          "active range state persists across N");
    end Range_State_Persists_Across_Append_Next_Record;
 
@@ -1241,7 +1293,7 @@ package body Sedlib_Test_Suite.Cycle_Control is
          "N builds multiline pattern space");
       Register_Routine
         (Test,
-         Append_Next_Record_At_End_Outputs_Current_Pattern'Access,
+         Append_Next_Record_At_End_Discards_Pattern'Access,
          "N at end outputs current pattern");
       Register_Routine
         (Test,
@@ -1251,6 +1303,10 @@ package body Sedlib_Test_Suite.Cycle_Control is
         (Test,
          Append_Next_Record_At_End_Uses_Current_Source_Metadata'Access,
          "N EOF output uses current source metadata");
+      Register_Routine
+        (Test,
+         Guarded_Append_Next_Record_At_End_Uses_Current_Source_Metadata'Access,
+         "guarded N EOF output uses current source metadata");
       Register_Routine
         (Test,
          Delete_First_Line_Without_Internal_LF_Behaves_Like_Delete'Access,

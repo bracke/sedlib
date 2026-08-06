@@ -132,91 +132,111 @@ package body Sedlib.Pattern_Spaces is
    end Delete_Through_First_LF;
 
    function Listed_Text
-     (Value : Sedlib.Text.Text_Value;
+     (Value         : Sedlib.Text.Text_Value;
       Maximum_Bytes : Natural;
-      UTF8  : Boolean := False) return Append_Result
+      UTF8          : Boolean := False;
+      Fold_Width    : Natural := Default_List_Fold_Width) return Append_Result
    is
       Source : constant String := Sedlib.Text.To_String (Value);
       Result : Sedlib.Bounded_Buffers.Buffer :=
         Sedlib.Bounded_Buffers.Create (Maximum_Bytes);
       Index  : Natural := Source'First;
+
+      --  Columns written on the line being built. A fold costs the last
+      --  column, so a line holds Fold_Width - 1 columns of content.
+      Column : Natural := 0;
+
+      Overflowed     : Boolean := False;
+      Overflow_Bytes : Natural := 0;
+
+      --  Append one indivisible piece of the listed form, folding first if it
+      --  would not fit. POSIX has long lines folded with the fold shown as a
+      --  backslash and a newline, and an escape sequence is one piece, so a
+      --  fold never lands in the middle of one.
+      procedure Emit (Piece : String);
+
+      procedure Emit (Piece : String) is
+      begin
+         if Overflowed then
+            return;
+         end if;
+
+         if Fold_Width > 1
+           and then Column + Piece'Length > Fold_Width - 1
+           and then Column > 0
+         then
+            if not Sedlib.Bounded_Buffers.Append
+              (Result, "\" & ASCII.LF)
+            then
+               Overflowed := True;
+               Overflow_Bytes :=
+                 Sedlib.Bounded_Buffers.Length (Result) + 2;
+               return;
+            end if;
+
+            Column := 0;
+         end if;
+
+         if not Sedlib.Bounded_Buffers.Append (Result, Piece) then
+            Overflowed := True;
+            Overflow_Bytes :=
+              Sedlib.Bounded_Buffers.Length (Result) + Piece'Length;
+            return;
+         end if;
+
+         Column := Column + Piece'Length;
+      end Emit;
+
+      --  The three-digit octal form POSIX names for every byte that has no
+      --  escape of its own and is not printable.
+      function Octal (Byte : Natural) return String
+        is ("\"
+            & Character'Val (Character'Pos ('0') + Byte / 64)
+            & Character'Val (Character'Pos ('0') + (Byte / 8) mod 8)
+            & Character'Val (Character'Pos ('0') + Byte mod 8));
+
    begin
       while Index <= Source'Last loop
          declare
-            Ch : constant Character := Source (Index);
+            Ch  : constant Character := Source (Index);
             Len : constant Natural :=
               (if UTF8 then Sedlib.Text.UTF8_Sequence_Length (Source, Index)
                else 0);
          begin
-            if Ch = ASCII.LF then
-               if not Sedlib.Bounded_Buffers.Append (Result, "\n") then
-                  return
-                    (Succeeded    => False,
-                     Actual_Bytes =>
-                       Sedlib.Bounded_Buffers.Length (Result) + 2);
-               end if;
-               Index := Index + 1;
-            elsif Ch = ASCII.HT then
-               if not Sedlib.Bounded_Buffers.Append (Result, "\t") then
-                  return
-                    (Succeeded    => False,
-                     Actual_Bytes =>
-                       Sedlib.Bounded_Buffers.Length (Result) + 2);
-               end if;
-               Index := Index + 1;
-            elsif Ch = '\' then
-               if not Sedlib.Bounded_Buffers.Append (Result, "\\") then
-                  return
-                    (Succeeded    => False,
-                     Actual_Bytes =>
-                       Sedlib.Bounded_Buffers.Length (Result) + 2);
-               end if;
-               Index := Index + 1;
-            elsif Ch in ' ' .. '~' then
-               if not Sedlib.Bounded_Buffers.Append_Character
-                 (Result, Ch)
-               then
-                  return
-                    (Succeeded    => False,
-                     Actual_Bytes =>
-                       Sedlib.Bounded_Buffers.Length (Result) + 1);
-               end if;
-               Index := Index + 1;
-            elsif UTF8 and then Len > 1 then
-               if not Sedlib.Bounded_Buffers.Append
-                 (Result, Source (Index .. Index + Len - 1))
-               then
-                  return
-                    (Succeeded    => False,
-                     Actual_Bytes =>
-                       Sedlib.Bounded_Buffers.Length (Result) + Len);
-               end if;
-               Index := Index + Len;
-            else
-               declare
-                  Byte : constant Natural := Character'Pos (Ch);
-                  Escaped : constant String :=
-                    "\x"
-                    & String'(1 => Hex_Digit (Byte / 16))
-                    & String'(1 => Hex_Digit (Byte mod 16));
-               begin
-                  if not Sedlib.Bounded_Buffers.Append (Result, Escaped) then
-                     return
-                       (Succeeded    => False,
-                        Actual_Bytes =>
-                          Sedlib.Bounded_Buffers.Length (Result)
-                          + Escaped'Length);
-                  end if;
+            case Ch is
+               when ASCII.LF  => Emit ("\n"); Index := Index + 1;
+               when ASCII.BEL => Emit ("\a"); Index := Index + 1;
+               when ASCII.BS  => Emit ("\b"); Index := Index + 1;
+               when ASCII.HT  => Emit ("\t"); Index := Index + 1;
+               when ASCII.VT  => Emit ("\v"); Index := Index + 1;
+               when ASCII.FF  => Emit ("\f"); Index := Index + 1;
+               when ASCII.CR  => Emit ("\r"); Index := Index + 1;
+               when '\'       => Emit ("\\"); Index := Index + 1;
+
+               --  The printable range, less the backslash handled above.
+               when ' ' .. '[' | ']' .. '~' =>
+                  Emit ([1 => Ch]);
                   Index := Index + 1;
-               end;
-            end if;
+
+               when others =>
+                  if UTF8 and then Len > 1 then
+                     Emit (Source (Index .. Index + Len - 1));
+                     Index := Index + Len;
+                  else
+                     Emit (Octal (Character'Pos (Ch)));
+                     Index := Index + 1;
+                  end if;
+            end case;
          end;
+
+         if Overflowed then
+            return (Succeeded => False, Actual_Bytes => Overflow_Bytes);
+         end if;
       end loop;
 
-      if not Sedlib.Bounded_Buffers.Append_Character (Result, '$') then
-         return
-           (Succeeded    => False,
-            Actual_Bytes => Sedlib.Bounded_Buffers.Length (Result) + 1);
+      Emit ("$");
+      if Overflowed then
+         return (Succeeded => False, Actual_Bytes => Overflow_Bytes);
       end if;
 
       return

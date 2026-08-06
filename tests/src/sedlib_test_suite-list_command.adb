@@ -96,7 +96,7 @@ package body Sedlib_Test_Suite.List_Command is
       Assert (Result.Succeeded, "UTF-8 l with treat-invalid policy executes");
       Assert
         (Sedlib.Output.Strings.Output_String (Sink) =
-           "a\xC0$" & ASCII.LF & Invalid_Input,
+           "a\300$" & ASCII.LF & Invalid_Input,
          "UTF-8 l escapes invalid bytes deterministically");
    end UTF8_List_Pattern_Escapes_Invalid_Bytes;
 

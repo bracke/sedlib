@@ -32,6 +32,17 @@ here.
   only after the address had been parsed, so in `    /re/ s/x/y/` the address
   scanner saw a blank, reported no address, and the leading `/` was then read
   as a command. Indented scripts could not be compiled at all.
+- **`N` at the end of the input wrote the pattern space.** POSIX has `N` quit
+  without starting a new cycle and without writing, which is why the `$!N`
+  idiom exists; writing it is a GNU extension that GNU itself turns off under
+  `--posix`. The tests that recorded the old reading are rewritten around the
+  guarded forms, checked against the reference implementation.
+- **`l` did not fold long lines and escaped bytes in hexadecimal.** POSIX has
+  long lines folded, with the fold shown as a backslash ending the line, and
+  names `\a \b \f \n \r \t \v` and a three-digit octal number for everything
+  else. `Listed_Text` now produces exactly that, folding at
+  `Default_List_Fold_Width` (70) without ever splitting an escape. Output is
+  byte-identical to the reference implementation over every byte value.
 
 ### Added
 
