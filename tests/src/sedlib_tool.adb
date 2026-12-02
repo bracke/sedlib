@@ -2646,9 +2646,18 @@ procedure Sedlib_Tool is
    end Run_Coverage_Check;
 
    function Run_Prove_Check return Boolean is
-      Root : constant String := Tests_Crate_Dir & "/..";
+      Root : constant String := Ada.Directories.Full_Name (Tests_Crate_Dir & "/..");
+      Cache : constant String := Root & "/obj/gnatprove-cache";
       Prover : constant String :=
         Project_Tools.Processes.Locate_Command ("gnatprove");
+      --  GNATprove speed. -j0 uses every core (gnatprove defaults to one).
+      --  Z3 goes first: it settles the nonlinear-arithmetic checks CVC5 can
+      --  spend thousands of steps on, and CVC5 still follows for the rest;
+      --  Alt-Ergo stays last, where its fast failures cost nothing.
+      --  --memcached-server=file:<dir> (no server involved) keeps every proved
+      --  result in obj/gnatprove-cache and reuses it on later runs, so after an
+      --  edit only the touched checks are proved again. The path must be
+      --  absolute and the folder must exist, so it is created first.
       Args : constant GNAT.OS_Lib.Argument_List :=
         [new String'("exec"),
          new String'("--"),
@@ -2656,13 +2665,17 @@ procedure Sedlib_Tool is
          new String'("-P"),
          new String'("sedlib.gpr"),
          new String'("--level=0"),
-         new String'("--mode=check")];
+         new String'("--mode=check"),
+         new String'("-j0"),
+         new String'("--prover=z3,cvc5,altergo"),
+         new String'("--memcached-server=file:" & Cache)];
    begin
       if Prover = "" then
          Ada.Text_IO.Put_Line ("sedlib_tool: gnatprove command not found");
          return False;
       end if;
 
+      Ada.Directories.Create_Path (Cache);
       return Run_Alr ("GNATprove legality check", Root, Args);
    end Run_Prove_Check;
 
